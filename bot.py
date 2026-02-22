@@ -90,13 +90,6 @@ def is_admin_or_owner(interaction: discord.Interaction) -> bool:
     guild  = interaction.guild
     return member.id == guild.owner_id or member.guild_permissions.administrator
 
-# ─── Fuso horário Brasil (UTC-3) ──────────────────────────
-BR_TZ = timezone(timedelta(hours=-3))
-
-def dentro_do_horario() -> bool:
-    agora = datetime.now(BR_TZ)
-    return 8 <= agora.hour < 23
-
 # ══════════════════════════════════════════════════════════
 #   MODAIS
 # ══════════════════════════════════════════════════════════
@@ -299,15 +292,7 @@ class TicketDropdown(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction):
         tipo = self.values[0]
 
-        if not dentro_do_horario():
-            agora = datetime.now(BR_TZ)
-            return await interaction.response.send_message(
-                f"🕐 **Fora do horário de atendimento!**\n\n"
-                f"Nosso atendimento funciona das **08:00** às **23:00** (horário de Brasília).\n"
-                f"Agora são **{agora.strftime('%H:%M')}**. Tente novamente mais tarde!",
-                ephemeral=True
-            )
-
+        # ✅ Sem restrição de horário — tickets podem ser abertos a qualquer hora
         await interaction.response.send_message(
             content="🔄 | Criando seu ticket...\n-# Em caso de demora, pode ser devido à alta demanda de tickets. Por favor, aguarde.",
             ephemeral=True
@@ -542,6 +527,63 @@ async def setupticket(interaction: discord.Interaction):
     embed.set_footer(text="Ticket Bot • Configuração")
 
     await interaction.response.send_message(embed=embed, view=SetupView(), ephemeral=True)
+
+
+@bot.tree.command(name="desligarticket", description="🔴 [ADMIN] Fecha e deleta todos os tickets abertos no servidor")
+async def desligarticket(interaction: discord.Interaction):
+    # ── Verificação de permissão: dono do servidor OU administrador ──
+    if not is_admin_or_owner(interaction):
+        return await interaction.response.send_message(
+            "❌ Apenas o **dono** ou **administradores** podem usar esse comando.",
+            ephemeral=True
+        )
+
+    await interaction.response.defer(ephemeral=True)
+
+    db = load_db()
+    tickets = db.get("tickets", {})
+
+    # Filtra apenas os tickets deste servidor
+    tickets_do_servidor = {
+        ch_id: info for ch_id, info in tickets.items()
+        if info.get("guild_id") == str(interaction.guild_id)
+    }
+
+    if not tickets_do_servidor:
+        return await interaction.followup.send("ℹ️ **Nenhum ticket aberto** encontrado neste servidor.", ephemeral=True)
+
+    total   = len(tickets_do_servidor)
+    fechados = 0
+    erros    = 0
+
+    for channel_id in list(tickets_do_servidor.keys()):
+        try:
+            channel = interaction.guild.get_channel(int(channel_id))
+            delete_ticket(channel_id)
+            if channel:
+                try:
+                    await channel.send("🔒 Este ticket foi **encerrado** por um administrador via `/desligarticket`.")
+                    await asyncio.sleep(1)
+                except Exception:
+                    pass
+                await channel.delete(reason=f"Encerramento em massa por {interaction.user}")
+            fechados += 1
+        except Exception as e:
+            print(f"Erro ao deletar ticket {channel_id}: {e}")
+            erros += 1
+
+    embed = discord.Embed(
+        title="🔴 Tickets Encerrados",
+        description=(
+            f"Todos os tickets foram encerrados com sucesso!\n\n"
+            f"✅ **Fechados:** {fechados}\n"
+            f"❌ **Erros:** {erros}\n"
+            f"📋 **Total:** {total}"
+        ),
+        color=discord.Color.red(),
+    )
+    embed.set_footer(text=f"Executado por {interaction.user} • Ticket Bot")
+    await interaction.followup.send(embed=embed, ephemeral=True)
 
 
 # ══════════════════════════════════════════════════════════
