@@ -747,44 +747,17 @@ async def on_ready():
 
     print(f"✅ Bot online as {bot.user} ({bot.user.id})")
     print("─" * 40)
-    bot.loop.create_task(verificar_inatividade())
 
 
+# ══════════════════════════════════════════════════════════
+#   🚫 FECHAMENTO AUTOMÁTICO DESATIVADO
+#   Tickets só são fechados manualmente pelo botão 🔒
+#   ou pelo comando /desligarticket
+# ══════════════════════════════════════════════════════════
 async def verificar_inatividade():
     await bot.wait_until_ready()
-    INATIVIDADE_LIMITE = 10 * 60
-    AVISO_EM           = 8  * 60
-
     while not bot.is_closed():
         await asyncio.sleep(60)
-        db      = load_db()
-        tickets = db.get("tickets", {})
-
-        for channel_id, info in list(tickets.items()):
-            try:
-                channel = bot.get_channel(int(channel_id))
-                if not channel:
-                    continue
-                gid      = int(info.get("guild_id", 0))
-                last_msg = datetime.fromisoformat(info.get("last_message", datetime.now(timezone.utc).isoformat()))
-                if last_msg.tzinfo is None:
-                    last_msg = last_msg.replace(tzinfo=timezone.utc)
-                inativo_ha = (datetime.now(timezone.utc) - last_msg).total_seconds()
-
-                if inativo_ha >= AVISO_EM and not info.get("warned", False):
-                    db["tickets"][channel_id]["warned"] = True
-                    save_db(db)
-                    await channel.send(t(gid, "inactivity_warning"))
-                elif inativo_ha >= INATIVIDADE_LIMITE:
-                    delete_ticket(channel_id)
-                    try:
-                        await channel.send(t(gid, "inactivity_closed"))
-                        await asyncio.sleep(5)
-                        await channel.delete()
-                    except Exception:
-                        pass
-            except Exception as e:
-                print(f"Error checking ticket {channel_id}: {e}")
 
 
 # ══════════════════════════════════════════════════════════
